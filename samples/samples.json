@@ -1,0 +1,28 @@
+{
+  "photos": [
+    { "file": "bridal-light.jpg", "alt": "Bride in soft golden-hour light", "caption": "Bridal light, golden hour" },
+    { "file": "sandbank-aerial.jpg", "alt": "A white sandbank in turquoise water, seen from above", "caption": "Sandbank, from above" },
+    { "file": "studio-portrait.jpg", "alt": "Studio portrait of a woman in neutral tones", "caption": "Studio lookbook" },
+    { "file": "resort-pool.jpg", "alt": "Resort pool deck with loungers", "caption": "Resort campaign, pool deck" },
+    { "file": "island-blue.jpg", "alt": "A small island surrounded by blue sea", "caption": "Island in blue" },
+    { "file": "cafe-latte.jpg", "alt": "A latte on a café table in morning light", "caption": "Café menu, morning light" },
+    { "file": "old-town.jpg", "alt": "A figure walking under an old stone arch", "caption": "Under the old arch" },
+    { "file": "street-reflection.jpg", "alt": "A person reflected in a shop window", "caption": "Street reflection" },
+    { "file": "the-bay.jpg", "alt": "A quiet bay at noon", "caption": "The bay at noon" },
+    { "file": "mountain-mist.jpg", "alt": "Mist over a meadow of wildflowers", "caption": "Mist and wildflowers" },
+    { "file": "through-the-trees.jpg", "alt": "Light falling through tall trees", "caption": "Through the trees" }
+  ],
+  "home": ["bridal-light.jpg", "sandbank-aerial.jpg", "studio-portrait.jpg", "island-blue.jpg", "resort-pool.jpg", "old-town.jpg", "street-reflection.jpg", "cafe-latte.jpg", "the-bay.jpg", "mountain-mist.jpg", "through-the-trees.jpg"],
+  "galleries": [
+    { "title": "Weddings", "slug": "weddings", "description": "Sandbank, beach and resort weddings across the Maldives.", "cover": "bridal-light.jpg", "photos": ["bridal-light.jpg", "the-bay.jpg", "sandbank-aerial.jpg"] },
+    { "title": "Travel", "slug": "travel", "description": "Honeymoons, holidays and island days.", "cover": "sandbank-aerial.jpg", "photos": ["sandbank-aerial.jpg", "island-blue.jpg", "old-town.jpg", "the-bay.jpg", "mountain-mist.jpg", "through-the-trees.jpg"] },
+    { "title": "Portraits", "slug": "portraits", "description": "Personal, editorial and lookbook portraits.", "cover": "studio-portrait.jpg", "photos": ["studio-portrait.jpg", "street-reflection.jpg", "bridal-light.jpg"] },
+    { "title": "Commercial", "slug": "commercial", "description": "Resorts, cafés and brands.", "cover": "resort-pool.jpg", "photos": ["resort-pool.jpg", "cafe-latte.jpg"] }
+  ],
+  "about_photo": "studio-portrait.jpg",
+  "about": {
+    "title": "About",
+    "lead": "Quiet, natural pictures of real days.",
+    "body": "Saamiu photographs weddings, travel, people and brands across the Maldives, with natural light and very little posing.\n\nCouples get a calm presence on the day. Resorts and cafés get pictures that feel like a place, not an advert.\n\nThis is sample text. Replace it in the admin under Pages."
+  }
+}

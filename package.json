@@ -1,0 +1,27 @@
+{
+  "name": "saamiu-photography",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Saamiu Photography: public portfolio site with a secure admin for photos and content",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
+    "seed": "node --disable-warning=ExperimentalWarning scripts/seed.js",
+    "export": "node --disable-warning=ExperimentalWarning scripts/export-static.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^9.4.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fontsource/instrument-sans": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "fastify": "^5.12.9",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6"
+  }
+}

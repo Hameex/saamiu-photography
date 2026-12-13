@@ -1,0 +1,235 @@
+import { db, getSettings } from './db.js';
+import { config } from './config.js';
+import { pictureData } from './images.js';
+
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const paras = (text) => String(text || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+  .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+
+let assetVersion = '1';
+export function setAssetVersion(v) { assetVersion = v; }
+
+// ---------- data ----------
+const READY = `p.status = 'ready'`;
+export function galleryPhotos(galleryId) {
+  return db.prepare(`SELECT p.* FROM gallery_photos gp JOIN photos p ON p.id = gp.photo_id WHERE gp.gallery_id = ? AND ${READY} ORDER BY gp.position, p.id`).all(galleryId);
+}
+export function publishedGalleries() {
+  return db.prepare(`SELECT g.*, (SELECT COUNT(*) FROM gallery_photos gp JOIN photos p ON p.id = gp.photo_id WHERE gp.gallery_id = g.id AND ${READY}) AS n
+    FROM galleries g WHERE g.kind = 'gallery' AND g.published = 1 ORDER BY g.position, g.id`).all().filter((g) => g.n > 0);
+}
+function coverFor(g) {
+  if (g.cover_photo_id) {
+    const p = db.prepare(`SELECT p.* FROM photos p WHERE p.id = ? AND ${READY}`).get(g.cover_photo_id);
+    if (p) return p;
+  }
+  return galleryPhotos(g.id)[0];
+}
+const photoById = (id) => (id ? db.prepare(`SELECT p.* FROM photos p WHERE p.id = ? AND ${READY}`).get(id) : null);
+
+// ---------- pieces ----------
+const ICONS = {
+  instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".6" class="dot"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21v-7.5h2.6l.4-3H14V8.7c0-.9.3-1.5 1.5-1.5H17V4.5c-.3 0-1.2-.1-2.3-.1-2.3 0-3.7 1.4-3.7 3.9v2.2H8.5v3H11V21"/></svg>',
+  whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-3.9A8 8 0 1 1 8 19z"/><path d="M9 8.5c0 3.2 3 6.4 6.5 6.6l1-1.4-2-1-1 .9c-1-.4-2.4-1.8-2.8-2.8l.9-1-1-2-1.4 1z" class="fill"/></svg>',
+  email: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg>',
+};
+function socialLinks(site) {
+  const out = [];
+  if (site.instagram) out.push(['instagram', `https://instagram.com/${site.instagram.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')}`, 'Instagram']);
+  if (site.facebook) out.push(['facebook', /^https?:\/\//.test(site.facebook) ? site.facebook : `https://facebook.com/${site.facebook}`, 'Facebook']);
+  if (site.whatsapp) out.push(['whatsapp', `https://wa.me/${site.whatsapp.replace(/\D/g, '')}`, 'WhatsApp']);
+  if (site.email) out.push(['email', `mailto:${site.email}`, 'Email']);
+  if (!out.length) return '';
+  return `<ul class="social">${out.map(([k, href, label]) => `<li><a href="${esc(href)}" rel="me noopener" ${k === 'email' ? '' : 'target="_blank"'} aria-label="${label}">${ICONS[k]}</a></li>`).join('')}</ul>`;
+}
+
+function picture(p, { sizes, eager = false, high = false, cls = '' } = {}) {
+  const d = pictureData(p);
+  return `<picture>
+<source type="image/avif" srcset="${d.avif}" sizes="${sizes}">
+<source type="image/webp" srcset="${d.webp}" sizes="${sizes}">
+<img src="${d.src}" srcset="${d.jpg}" sizes="${sizes}" width="${p.width}" height="${p.height}" alt="${esc(p.alt)}"${cls ? ` class="${cls}"` : ''} loading="${eager ? 'eager' : 'lazy'}" decoding="async"${high ? ' fetchpriority="high"' : ''}>
+</picture>`;
+}
+
+/** Places photos in the shortest column, in reading order, for 2 and 3 columns. No script needed and nothing jumps. */
+const GAP_UNITS = 2;
+function placeWall(photos, cols) {
+  const heights = new Array(cols).fill(1);
+  return photos.map((p) => {
+    const span = Math.max(20, Math.round((100 * p.height) / p.width)) + GAP_UNITS;
+    let c = 0;
+    for (let i = 1; i < cols; i++) if (heights[i] < heights[c] - 0.5) c = i;
+    const row = heights[c];
+    heights[c] += span;
+    return { c: c + 1, r: row, s: span };
+  });
+}
+
+export const WALL_SIZES = '(min-width: 900px) calc((100vw - 56px) / 3), calc((100vw - 18px) / 2)';
+function wall(photos, { eagerCount = 4, label = 'Photographs' } = {}) {
+  if (!photos.length) return '<p class="empty">Photos are on their way.</p>';
+  const two = placeWall(photos, 2), three = placeWall(photos, 3);
+  const items = photos.map((p, i) => {
+    const d = pictureData(p);
+    const style = `--c2:${two[i].c};--r2:${two[i].r};--c3:${three[i].c};--r3:${three[i].r};--s:${two[i].s};background:${p.color} url(${p.lqip}) center/cover`;
+    const cap = p.caption ? ` data-caption="${esc(p.caption)}"` : '';
+    return `<li style="${style}"><a href="${d.full}" data-avif="${d.avif}" data-webp="${d.webp}" data-jpg="${d.jpg}" data-w="${p.width}" data-h="${p.height}"${cap} aria-label="Open photo ${i + 1} of ${photos.length}${p.alt ? `: ${esc(p.alt)}` : ''}">${picture(p, { sizes: WALL_SIZES, eager: i < eagerCount, high: i < 2 })}</a></li>`;
+  }).join('\n');
+  return `<div class="wall-box"><ul class="wall" aria-label="${esc(label)}">\n${items}\n</ul></div>`;
+}
+
+function layout({ title, description, path, body, image, settings, jsonld = true, noindex = false }) {
+  const s = settings.site;
+  const galleries = publishedGalleries();
+  const url = config.siteUrl + path;
+  const ogImage = image ? config.siteUrl + pictureData(image).src : '';
+  const fullTitle = title ? `${title} | ${s.name}` : `${s.name} | ${s.tagline}`;
+  const current = (href) => (path === href || (href !== '/' && path.startsWith(href)) ? ' aria-current="page"' : '');
+  const pfLinks = galleries.map((g) => `<li><a href="/portfolio/${esc(g.slug)}"${current(`/portfolio/${g.slug}`)}>${esc(g.title)}</a></li>`).join('');
+  const portfolioNav = galleries.length
+    ? `<li class="has-sub"><a href="/portfolio"${current('/portfolio')}>Portfolio</a><ul class="sub">${pfLinks}</ul></li>`
+    : '';
+  const nav = `<li><a href="/"${path === '/' ? ' aria-current="page"' : ''}>Home</a></li>${portfolioNav}<li><a href="/about"${current('/about')}>About</a></li><li><a href="/contact"${current('/contact')}>Contact</a></li>`;
+  const ld = jsonld ? `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'ProfessionalService', name: s.name, url: config.siteUrl + '/',
+    description: s.description, image: ogImage || undefined, email: s.email || undefined, telephone: s.phone || undefined,
+    address: { '@type': 'PostalAddress', addressLocality: s.location || undefined },
+    sameAs: [s.instagram && `https://instagram.com/${s.instagram.replace(/^@/, '')}`, s.facebook].filter(Boolean),
+  }).replace(/</g, '\\u003c')}</script>` : '';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${esc(fullTitle)}</title>
+<meta name="description" content="${esc(description || s.description)}">
+${noindex ? '<meta name="robots" content="noindex">' : ''}
+<link rel="canonical" href="${esc(url)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="${esc(s.name)}">
+<meta property="og:title" content="${esc(fullTitle)}">
+<meta property="og:description" content="${esc(description || s.description)}">
+<meta property="og:url" content="${esc(url)}">
+${ogImage ? `<meta property="og:image" content="${esc(ogImage)}"><meta name="twitter:card" content="summary_large_image">` : ''}
+<meta name="theme-color" content="#ffffff">
+<link rel="preload" href="/assets/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=${assetVersion}">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script src="/assets/site.js?v=${assetVersion}" defer></script>
+${ld}
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="head">
+  <a class="brand" href="/" aria-label="${esc(s.name)}, home"><span class="brand-name">${esc(s.wordmark || s.name)}</span><span class="brand-sub">Photography</span></a>
+  <nav class="nav" aria-label="Main"><ul>${nav}</ul></nav>
+  ${socialLinks(s)}
+  <a class="menu-btn" href="#site-menu" aria-label="Menu" aria-haspopup="dialog"><span></span><span></span></a>
+</header>
+<main id="main">
+${body}
+</main>
+<footer class="foot" id="site-menu">
+  <nav aria-label="Footer"><ul>${nav}</ul></nav>
+  ${socialLinks(s)}
+  <p class="copy">© ${new Date().getFullYear()} ${esc(s.copyright || s.name)}${s.location ? ` · ${esc(s.location)}` : ''}</p>
+</footer>
+<dialog class="viewer" aria-label="Photo viewer">
+  <figure><picture><source type="image/avif"><source type="image/webp"><img alt=""></picture><figcaption></figcaption></figure>
+  <p class="count" aria-live="polite"></p>
+  <button class="v-close" type="button" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+  <button class="v-prev" type="button" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+  <button class="v-next" type="button" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+</dialog>
+</body>
+</html>`;
+}
+
+// ---------- pages ----------
+export function renderHome() {
+  const settings = getSettings();
+  const home = db.prepare("SELECT id FROM galleries WHERE kind = 'home'").get();
+  let photos = home ? galleryPhotos(home.id) : [];
+  if (!photos.length) photos = db.prepare(`SELECT p.* FROM photos p WHERE ${READY} ORDER BY p.id DESC LIMIT 30`).all();
+  const body = `<h1 class="vh">${esc(settings.site.name)}: ${esc(settings.site.tagline)}</h1>\n${wall(photos, { eagerCount: 6, label: 'Selected work' })}`;
+  return layout({ path: '/', body, image: photos[0], settings });
+}
+
+export function renderPortfolio() {
+  const settings = getSettings();
+  const gs = publishedGalleries();
+  const tiles = gs.map((g, i) => {
+    const c = coverFor(g);
+    return `<li><a href="/portfolio/${esc(g.slug)}"><span class="tile" style="background:${c.color} url(${c.lqip}) center/cover">${picture(c, { sizes: '(min-width: 900px) 33vw, 50vw', eager: i < 4, cls: 'cover' })}</span><span class="tile-name">${esc(g.title)}</span></a></li>`;
+  }).join('\n');
+  const body = `<header class="page-head"><h1>Portfolio</h1></header>\n<ul class="tiles">${tiles || '<li class="empty">Galleries are on their way.</li>'}</ul>`;
+  return layout({ title: 'Portfolio', path: '/portfolio', body, image: gs[0] && coverFor(gs[0]), settings });
+}
+
+export function renderGallery(slug) {
+  const g = db.prepare("SELECT * FROM galleries WHERE slug = ? AND kind = 'gallery' AND published = 1").get(slug);
+  if (!g) return null;
+  const settings = getSettings();
+  const photos = galleryPhotos(g.id);
+  const body = `<header class="page-head"><h1>${esc(g.title)}</h1>${g.description ? `<div class="intro">${paras(g.description)}</div>` : ''}</header>\n${wall(photos, { label: g.title })}`;
+  return layout({ title: g.title, description: g.description ? g.description.slice(0, 160) : undefined, path: `/portfolio/${g.slug}`, body, image: coverFor(g), settings });
+}
+
+export function renderAbout() {
+  const settings = getSettings();
+  const a = settings.about;
+  const p = photoById(a.photo_id);
+  const body = `<article class="about${p ? '' : ' no-photo'}">
+${p ? `<div class="about-photo" style="background:${p.color} url(${p.lqip}) center/cover">${picture(p, { sizes: '(min-width: 900px) 40vw, 100vw', eager: true, high: true })}</div>` : ''}
+<div class="about-text">
+<h1>${esc(a.title)}</h1>
+${a.lead ? `<p class="lead">${esc(a.lead)}</p>` : ''}
+${paras(a.body)}
+<p><a class="btn" href="/contact">Get in touch</a></p>
+</div>
+</article>`;
+  return layout({ title: a.title, description: a.lead || undefined, path: '/about', body, image: p, settings });
+}
+
+export function renderContact({ sent = false } = {}) {
+  const settings = getSettings();
+  const c = settings.contact, s = settings.site;
+  const opts = (c.types || []).map((t) => `<option>${esc(t)}</option>`).join('');
+  const direct = [
+    s.email && `<li>Email <a href="mailto:${esc(s.email)}">${esc(s.email)}</a></li>`,
+    s.whatsapp && `<li>WhatsApp <a href="https://wa.me/${esc(s.whatsapp.replace(/\D/g, ''))}" rel="noopener" target="_blank">${esc(s.whatsapp)}</a></li>`,
+    s.phone && `<li>Phone <a href="tel:${esc(s.phone.replace(/[^\d+]/g, ''))}">${esc(s.phone)}</a></li>`,
+  ].filter(Boolean).join('');
+  const body = `<section class="contact">
+<header class="page-head"><h1>${esc(c.title)}</h1><div class="intro">${paras(c.intro)}</div>${direct ? `<ul class="direct">${direct}</ul>` : ''}</header>
+<p class="sent" role="status" ${sent ? '' : 'hidden'} tabindex="-1">Thank you. Your message has arrived and you will hear back soon.</p>
+<form class="enquiry" action="/api/enquiry" method="post" novalidate ${sent ? 'hidden' : ''}>
+  <div class="errors" role="alert" tabindex="-1" hidden></div>
+  <p class="req-note">Fields marked * are needed.</p>
+  <div class="f"><label for="f-name">Your name *</label><input id="f-name" name="name" autocomplete="name" required maxlength="120"></div>
+  <div class="f"><label for="f-email">Email *</label><input id="f-email" name="email" type="email" autocomplete="email" required maxlength="200"></div>
+  <div class="f"><label for="f-phone">Phone or WhatsApp</label><input id="f-phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></div>
+  <div class="f"><label for="f-kind">What is it for?</label><select id="f-kind" name="kind"><option value="">Choose one</option>${opts}</select></div>
+  <div class="f"><label for="f-date">Date</label><input id="f-date" name="event_date" type="date"></div>
+  <div class="f"><label for="f-place">Place or island</label><input id="f-place" name="place" maxlength="120"></div>
+  <div class="f wide"><label for="f-msg">Message *</label><textarea id="f-msg" name="message" rows="6" required maxlength="4000"></textarea></div>
+  <div class="hp" aria-hidden="true"><label for="f-web">Leave empty</label><input id="f-web" name="website" tabindex="-1" autocomplete="off"></div>
+  <input type="hidden" name="t" value="${Date.now()}">
+  <button class="btn" type="submit">Send message</button>
+</form>
+</section>`;
+  return layout({ title: c.title, path: '/contact', body, settings });
+}
+
+export function renderNotFound() {
+  const settings = getSettings();
+  return layout({ title: 'Page not found', path: '/404', noindex: true, jsonld: false, settings,
+    body: '<section class="page-head missing"><h1>That page is not here</h1><p><a class="btn" href="/">Back to the photos</a></p></section>' });
+}
+
+export function renderSitemap() {
+  const urls = ['/', '/portfolio', '/about', '/contact', ...publishedGalleries().map((g) => `/portfolio/${g.slug}`)];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${esc(config.siteUrl + u)}</loc></url>`).join('\n')}\n</urlset>\n`;
+}

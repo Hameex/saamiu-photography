@@ -1,0 +1,35 @@
+# Render Blueprint for Saamiu Photography.
+# Creates one web service with a persistent disk for the database and photos.
+# Costs (Render price list, Dec 2026): Starter instance US$7/month + disk US$0.25 per GB per month.
+services:
+  - type: web
+    name: saamiu-photography
+    runtime: node
+    plan: starter            # 512 MB RAM. Move to "standard" (2 GB, US$25) if very large uploads fail.
+    region: singapore        # closest Render region to the Maldives
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: saamiu-data
+      mountPath: /var/data
+      sizeGB: 10             # can be made bigger later without downtime, but never smaller
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: SITE_URL
+        value: https://saamiu-photography.onrender.com   # change to the real domain once it is connected
+      - key: SECURE_COOKIES
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: MAX_UPLOAD_MB
+        value: "80"
+      - key: SHARP_CONCURRENCY
+        value: "1"

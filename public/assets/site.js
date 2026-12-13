@@ -38,8 +38,8 @@
       i = (n + items.length) % items.length;
       const a = items[i], sizes = sizesFor(a);
       img.removeAttribute('src');
-      avif.srcset = a.dataset.avif; avif.sizes = sizes;
-      webp.srcset = a.dataset.webp; webp.sizes = sizes;
+      avif.srcset = a.dataset.avif || ''; avif.sizes = sizes;
+      webp.srcset = a.dataset.webp || ''; webp.sizes = sizes;
       img.sizes = sizes; img.srcset = a.dataset.jpg; img.src = a.href;
       img.width = +a.dataset.w; img.height = +a.dataset.h;
       img.alt = $('img', a).alt;
@@ -78,6 +78,7 @@
   if (form) {
     const errors = $('.errors', form), sent = $('.sent');
     const field = (name) => form.elements[name];
+    if (field('t')) field('t').value = String(Date.now());
     const setErr = (el, msg) => {
       const box = el.closest('.f'); let m = $('.msg', box);
       if (msg) {

@@ -1,10 +1,26 @@
-// Saamiu Photography admin. No build step, no outside code.
+// Saamiu Photography admin. No build step. Photo copies are made in this browser (see photo-copies.js).
+import { makeCopies, sha256 } from './photo-copies.js';
 const app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const mb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 let csrf = '', me = null, photosCache = null;
+
+// Passwords are stretched here (PBKDF2-SHA256, 600,000 rounds) so the server only ever sees the result.
+async function stretch(username, password) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(String(password).normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600000,
+    salt: enc.encode(`saamiu-photography|${String(username).trim().toLowerCase()}`) }, base, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function passwordProblem(pw) {
+  if (typeof pw !== 'string' || pw.length < 12) return 'Use at least 12 characters for the password.';
+  if (pw.length > 200) return 'Use 200 characters or fewer for the password.';
+  if (/^(.)\1+$/.test(pw) || /^(password|123456|qwerty)/i.test(pw)) return 'Choose a less guessable password.';
+  return null;
+}
 
 // ---------- talking to the server ----------
 export async function api(method, url, body, { raw = false } = {}) {
@@ -49,11 +65,43 @@ function renderSignIn(note = '') {
     await run(btn, async () => {
       try {
         const r = stage === 1
-          ? await api('POST', '/api/admin/login', { username: $('#u').value, password: $('#p').value })
+          ? await api('POST', '/api/admin/login', { username: $('#u').value, key: await stretch($('#u').value, $('#p').value) })
           : await api('POST', '/api/admin/login/code', { code: $('#c').value });
         if (r.next === 'code') { stage = 2; $('.step1', form).hidden = true; $('.step2', form).hidden = false; $('#c').focus(); btn.textContent = 'Continue'; return; }
         csrf = r.csrf; await boot();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; err.focus?.(); }
+    });
+  });
+}
+
+// ---------- first run: make the admin account ----------
+function renderSetup(ready) {
+  document.title = 'Set up | Saamiu Photography admin';
+  if (!ready) {
+    app.innerHTML = `<div class="signin"><p class="brand">Saamiu</p><h1>Almost there</h1>
+      <p>To make the admin account, first add a secret called <code>SETUP_CODE</code> to this Worker in Cloudflare (Settings, then Variables and Secrets), with any long phrase as its value. Then reload this page.</p></div>`;
+    return;
+  }
+  app.innerHTML = `<form class="signin" novalidate>
+    <p class="brand">Saamiu</p><h1>Make the admin account</h1><p class="muted">This only works once, before any account exists.</p>
+    <div class="field"><label for="sc">Setup code</label><span class="hint">The SETUP_CODE secret you added in Cloudflare</span><input id="sc" type="password" autocomplete="off" required></div>
+    <div class="field"><label for="u">Username</label><input id="u" autocomplete="username" required autocapitalize="none" minlength="3" maxlength="60"></div>
+    <div class="field"><label for="p">Password</label><span class="hint">At least 12 characters. A short sentence works well.</span><input id="p" type="password" autocomplete="new-password" required minlength="12"></div>
+    <div class="field"><label for="p2">Password again</label><input id="p2" type="password" autocomplete="new-password" required></div>
+    <p class="err" role="alert" hidden></p>
+    <button type="submit">Make account</button></form>`;
+  const form = $('form', app), err = $('.err', form);
+  $('#sc').focus();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault(); err.hidden = true;
+    run($('button', form), async () => {
+      try {
+        const u = $('#u').value.trim(), pw = $('#p').value;
+        const problem = !/^[\w.@-]{3,60}$/.test(u) ? 'Use 3 to 60 letters, numbers, dots or dashes for the username.' : passwordProblem(pw) || (pw !== $('#p2').value ? 'The two passwords are not the same.' : null);
+        if (problem) throw new Error(problem);
+        const r = await api('POST', '/api/admin/setup', { code: $('#sc').value, username: u, key: await stretch(u, pw) });
+        csrf = r.csrf; toast('Your admin account is ready. Next, turn on two-step sign-in under Account and security.'); await boot();
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
     });
   });
 }
@@ -64,7 +112,10 @@ const SECTIONS = [
   ['settings', 'Site details'], ['enquiries', 'Enquiries'], ['account', 'Account and security'],
 ];
 async function boot() {
-  try { me = await api('GET', '/api/admin/me'); csrf = me.csrf; } catch { return renderSignIn(); }
+  try { me = await api('GET', '/api/admin/me'); csrf = me.csrf; } catch {
+    const st = await api('GET', '/api/admin/setup-state').catch(() => ({ has_admin: true }));
+    return st.has_admin ? renderSignIn() : renderSetup(st.setup_ready);
+  }
   route();
 }
 function shell(active) {
@@ -98,8 +149,8 @@ async function viewPhotos(main) {
   main.innerHTML = `<div class="head-row"><div><h1>Photos</h1><p class="muted">Every photo is kept exactly as you upload it. The site shows sharp, smaller copies made from it for each screen size.</p></div></div>
   <div class="drop card" id="drop"><p><strong>Drop photos here</strong> or</p>
     <label class="btn" for="files" style="display:inline-flex">Choose photos</label>
-    <input id="files" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/tiff" multiple class="vh">
-    <p class="muted small">JPEG, PNG, WebP, AVIF, HEIC or TIFF. Upload full-size files: the site makes the smaller copies itself.</p>
+    <input id="files" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" multiple class="vh">
+    <p class="muted small">JPEG, PNG, WebP or AVIF (HEIC works in Safari). Upload full-size files: this page makes the smaller copies itself, so keep it open until the list says Done.</p>
     <ul class="uploads"></ul></div>
   <div class="filters"><label class="vh" for="q">Search photos</label><input id="q" placeholder="Search by description or file name">
   <select id="show" aria-label="Show"><option value="">All photos</option><option value="unused">Not in any gallery</option><option value="noalt">Missing a description</option></select></div>
@@ -110,7 +161,7 @@ async function viewPhotos(main) {
     const rows = list.filter((p) => (!q || `${p.alt} ${p.original_name} ${p.caption}`.toLowerCase().includes(q))
       && (show !== 'unused' || !p.in.length) && (show !== 'noalt' || !p.alt));
     $('#lib').innerHTML = rows.length ? rows.map((p) => `<li><button class="thumb" type="button" data-id="${p.id}" style="background-color:${esc(p.color)}" aria-label="Edit ${esc(p.alt || p.original_name)}">${thumbHtml(p)}</button>
-      ${p.status !== 'ready' ? `<span class="state ${p.status}">${p.status === 'failed' ? 'Failed' : 'Preparing…'}</span>` : ''}
+      ${p.status !== 'ready' ? `<span class="state ${p.status}">${p.status === 'failed' ? 'Did not finish' : 'Uploading…'}</span>` : ''}
       <div class="meta" title="${esc(p.original_name)}">${esc(p.alt || p.original_name)}</div></li>`).join('') : '<li class="muted" style="border:0;background:none">No photos here yet.</li>';
     $$('#lib .thumb').forEach((b) => b.addEventListener('click', () => editPhoto(Number(b.dataset.id), () => viewPhotos(main))));
   };
@@ -120,39 +171,83 @@ async function viewPhotos(main) {
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); upload([...e.dataTransfer.files], main); });
   $('#files').addEventListener('change', (e) => upload([...e.target.files], main));
-  if (list.some((p) => p.status === 'processing')) setTimeout(() => { if (location.pathname.startsWith('/admin/photos') || location.pathname === '/admin') viewPhotos(main); }, 4000);
 }
+
+// Sends one file with progress, using XHR because fetch cannot report upload progress.
+function put(url, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url); xhr.setRequestHeader('X-CSRF-Token', csrf); xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => { let out = {}; try { out = JSON.parse(xhr.responseText); } catch {} xhr.status < 400 ? resolve(out) : reject(new Error(out.error || `Upload failed (${xhr.status}).`)); };
+    xhr.onerror = () => reject(new Error('Upload failed. Check the connection.'));
+    xhr.send(blob);
+  });
+}
+async function sendCopies(id, copies, progress) {
+  let sent = 0; const total = copies.reduce((n, c) => n + c.bytes, 0);
+  const queue = [...copies];
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (queue.length) { const c = queue.shift(); await put(`/api/admin/photos/${id}/media/${c.file}`, c.blob); sent += c.bytes; progress(sent / total); }
+  }));
+}
+const declare = (copies) => copies.map(({ blob, ...c }) => c);
+async function siteNames() { const s = (await api('GET', '/api/admin/settings')).site; return { artist: s.name, copyright: `© ${new Date().getFullYear()} ${s.copyright || s.name}` }; }
 
 async function upload(files, main) {
   const ul = $('.uploads');
   const images = files.filter((f) => /^image\//.test(f.type) || /\.(heic|heif|tif|tiff|avif)$/i.test(f.name));
   if (!images.length) return toast('Those files are not photos.', true);
-  let done = 0;
-  // Two at a time keeps things quick without overloading a phone connection.
-  const queue = images.map((f) => {
+  const names = await siteNames();
+  const rows = images.map((f) => {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${esc(f.name)}</span><span class="muted">${mb(f.size)}</span><progress max="100" value="0"></progress>`;
+    li.innerHTML = `<span>${esc(f.name)}</span><span class="muted">Waiting</span><progress max="100" value="0"></progress>`;
     ul.append(li); return { f, li };
   });
-  const one = ({ f, li }) => new Promise((resolve) => {
-    const fd = new FormData(); fd.append('file', f, f.name);
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/admin/photos'); xhr.setRequestHeader('X-CSRF-Token', csrf); xhr.setRequestHeader('Accept', 'application/json');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) $('progress', li).value = (100 * e.loaded) / e.total; };
-    xhr.onload = () => {
-      let out = {}; try { out = JSON.parse(xhr.responseText); } catch {}
-      const r = out.results?.[0];
-      const msg = xhr.status >= 400 ? (out.error || 'Upload failed') : r?.error ? r.error : r?.duplicateOf ? 'Already in your library' : 'Uploaded';
-      li.children[1].textContent = msg; li.children[1].className = /fail|not|over|large/i.test(msg) ? 'err' : 'muted';
-      $('progress', li).value = 100; resolve();
-    };
-    xhr.onerror = () => { li.children[1].textContent = 'Upload failed. Check the connection.'; li.children[1].className = 'err'; resolve(); };
-    xhr.send(fd);
-  });
-  const workers = Array.from({ length: Math.min(2, queue.length) }, async () => { while (queue.length) { await one(queue.shift()); done++; } });
-  await Promise.all(workers);
-  toast(`${done} ${done === 1 ? 'photo' : 'photos'} uploaded. The site copies are being made now.`);
-  setTimeout(() => viewPhotos(main), 1500);
+  let done = 0;
+  // One photo at a time: making copies of large photos needs a lot of memory, above all on phones.
+  for (const { f, li } of rows) {
+    const note = li.children[1], bar = $('progress', li);
+    const say = (t, bad = false) => { note.textContent = t; note.className = bad ? 'err' : 'muted'; };
+    try {
+      if (f.size > 95 * 1048576) throw new Error('Too large: photos can be up to 95 MB.');
+      say('Checking…');
+      const hash = await sha256(f);
+      const check = await api('POST', '/api/admin/photos/check', { hash });
+      if (check.duplicateOf) { say('Already in your library'); bar.value = 100; continue; }
+      const made = await makeCopies(f, { ...names, onStep: (t) => say(t) });
+      bar.value = 20;
+      const start = await api('POST', '/api/admin/photos/start', { name: f.name, type: f.type, bytes: f.size, hash,
+        width: made.width, height: made.height, color: made.color, lqip: made.lqip, variants: declare(made.copies) });
+      if (start.duplicateOf) { say('Already in your library'); bar.value = 100; continue; }
+      say('Uploading the original…');
+      await put(`/api/admin/photos/${start.id}/original`, f, (x) => { bar.value = 20 + 50 * x; });
+      say('Uploading the copies…');
+      await sendCopies(start.id, made.copies, (x) => { bar.value = 70 + 28 * x; });
+      await api('POST', `/api/admin/photos/${start.id}/finish`);
+      bar.value = 100; say('Done'); done++;
+    } catch (e) {
+      if (e.message === 'Signed out') return;
+      say(e.message, true);
+    }
+  }
+  if (done) toast(`${done} ${done === 1 ? 'photo is' : 'photos are'} ready.`);
+  photosCache = null;
+  setTimeout(() => viewPhotos(main), 800);
+}
+
+/** Makes fresh copies from the stored original, for example after a change to the copyright name. */
+async function remakeCopies(p, onStep) {
+  onStep('Downloading the original…');
+  const res = await api('GET', `/api/admin/photos/${p.id}/original`, undefined, { raw: true });
+  if (!res.ok) throw new Error('The original could not be downloaded.');
+  const blob = await res.blob();
+  const made = await makeCopies(new File([blob], p.original_name, { type: blob.type }), { ...(await siteNames()), onStep });
+  await api('POST', '/api/admin/photos/start', { photo_id: p.id, color: made.color, lqip: made.lqip, variants: declare(made.copies) });
+  onStep('Uploading the copies…');
+  await sendCopies(p.id, made.copies, () => {});
+  await api('POST', `/api/admin/photos/${p.id}/finish`);
 }
 
 function panel(html) {
@@ -166,19 +261,19 @@ async function editPhoto(id, after) {
   const p = (await photos()).find((x) => x.id === id);
   if (!p) return;
   const d = panel(`<div class="panel-head"><h2>Photo details</h2><button class="ghost small" type="button" data-close>Close</button></div>
-    <div class="photo-edit"><div>${p.full ? `<img src="${esc(p.full)}" alt="">` : `<p class="muted">${p.status === 'failed' ? `This photo could not be prepared: ${esc(p.error)}` : 'The site copies are still being made.'}</p>`}</div>
+    <div class="photo-edit"><div>${p.full ? `<img src="${esc(p.full)}" alt="">` : `<p class="muted">${p.status === 'failed' ? `This photo could not be prepared: ${esc(p.error)}` : 'This upload did not finish. Delete it and upload the photo again.'}</p>`}</div>
     <form><div class="field"><label for="alt">Description</label><span class="hint">Read aloud to people who cannot see the photo, and used by Google. Say what is in it.</span><input id="alt" value="${esc(p.alt)}" maxlength="300"></div>
     <div class="field"><label for="cap">Caption</label><span class="hint">Shown under the photo in the full-screen view. Optional.</span><input id="cap" value="${esc(p.caption)}" maxlength="300"></div>
     <dl class="facts"><dt>File</dt><dd>${esc(p.original_name)}</dd><dt>Size</dt><dd>${p.width} × ${p.height}, ${mb(p.bytes)} (${esc(p.format.toUpperCase())})</dd>
     ${p.copies ? `<dt>Site copies</dt><dd>${p.copies} files, ${mb(p.copies_bytes)} in all</dd>` : ''}<dt>Used in</dt><dd>${p.in.length ? esc(p.in.join(', ')) : 'Not in any gallery yet'}</dd></dl>
     <div class="row"><button type="submit">Save</button><a class="btn ghost" href="/api/admin/photos/${p.id}/original">Download original</a>
-    <button class="ghost" type="button" data-redo>Remake copies</button><button class="danger" type="button" data-del>Delete</button></div></form></div>`);
+    ${p.status === 'ready' ? '<button class="ghost" type="button" data-redo>Remake copies</button>' : ''}<button class="danger" type="button" data-del>Delete</button></div></form></div>`);
   $('[data-close]', d).addEventListener('click', () => d.close());
   $('form', d).addEventListener('submit', (e) => { e.preventDefault(); run($('button[type=submit]', d), async () => {
     await api('PATCH', `/api/admin/photos/${id}`, { alt: $('#alt', d).value, caption: $('#cap', d).value });
     toast('Saved'); d.close(); photosCache = null; after?.();
   }); });
-  $('[data-redo]', d).addEventListener('click', (e) => run(e.target, async () => { await api('POST', `/api/admin/photos/${id}/reprocess`); toast('Making new copies'); d.close(); photosCache = null; after?.(); }));
+  $('[data-redo]', d)?.addEventListener('click', (e) => run(e.target, async () => { await remakeCopies(p, (t) => { e.target.textContent = t; }); toast('New copies are ready.'); d.close(); photosCache = null; after?.(); }));
   $('[data-del]', d).addEventListener('click', (e) => {
     if (!confirm(`Delete this photo for good?${p.in.length ? ` It will also come out of: ${p.in.join(', ')}.` : ''}`)) return;
     run(e.target, async () => { await api('DELETE', `/api/admin/photos/${id}`); toast('Photo deleted'); d.close(); photosCache = null; after?.(); });
@@ -352,7 +447,8 @@ async function viewAccount(main) {
   <div class="field"><label for="nw">New password</label><span class="hint">At least 12 characters. A short sentence works well.</span><input id="nw" type="password" autocomplete="new-password" minlength="12"></div></div><button type="submit">Change password</button></form></section>
   <section class="card"><h2>Recent activity</h2><div style="overflow:auto"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Detail</th><th>From</th></tr></thead><tbody>
   ${log.map((l) => `<tr><td>${esc(l.at)}</td><td>${esc(NAMES[l.action] || l.action)}</td><td>${esc(l.detail)}</td><td class="muted">${esc(l.ip)}</td></tr>`).join('')}</tbody></table></div></section>`;
-  $('#pw').addEventListener('submit', (e) => { e.preventDefault(); run($('#pw button'), async () => { await api('POST', '/api/admin/account/password', { current: $('#cur').value, next: $('#nw').value }); $('#pw').reset(); toast('Password changed. Other devices were signed out.'); }); });
+  $('#pw').addEventListener('submit', (e) => { e.preventDefault(); run($('#pw button'), async () => { const problem = passwordProblem($('#nw').value); if (problem) throw new Error(problem);
+    await api('POST', '/api/admin/account/password', { current: await stretch(me.user.username, $('#cur').value), next: await stretch(me.user.username, $('#nw').value) }); $('#pw').reset(); toast('Password changed. Other devices were signed out.'); }); });
   $('#start')?.addEventListener('click', (e) => run(e.target, async () => {
     const r = await api('POST', '/api/admin/account/2fa/start');
     $('#tfa').innerHTML = `<ol><li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or 1Password).</li><li>Scan this code, or type the key below.</li><li>Enter the 6-digit code it shows.</li></ol>
@@ -361,7 +457,7 @@ async function viewAccount(main) {
     $('.qr svg')?.setAttribute('role', 'img'); $('.qr svg')?.setAttribute('aria-label', 'QR code for your authenticator app');
     $('#en').addEventListener('submit', (ev) => { ev.preventDefault(); run($('#en button'), async () => { await api('POST', '/api/admin/account/2fa/enable', { code: $('#ec').value }); toast('Two-step sign-in is on.'); viewAccount(main); }); });
   }));
-  $('#off')?.addEventListener('submit', (e) => { e.preventDefault(); run($('#off button'), async () => { await api('POST', '/api/admin/account/2fa/disable', { password: $('#op').value, code: $('#oc').value }); toast('Two-step sign-in is off.'); viewAccount(main); }); });
+  $('#off')?.addEventListener('submit', (e) => { e.preventDefault(); run($('#off button'), async () => { await api('POST', '/api/admin/account/2fa/disable', { key: await stretch(me.user.username, $('#op').value), code: $('#oc').value }); toast('Two-step sign-in is off.'); viewAccount(main); }); });
 }
 
 if (location.pathname === '/admin' || location.pathname === '/admin/') history.replaceState(null, '', '/admin/photos');

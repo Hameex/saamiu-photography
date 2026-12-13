@@ -1,27 +1,33 @@
 {
   "name": "saamiu-photography",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "Saamiu Photography: public portfolio site with a secure admin for photos and content",
   "type": "module",
-  "engines": {
-    "node": ">=22.5"
-  },
+  "description": "Saamiu Photography website and admin, running on Cloudflare Workers with D1 and R2.",
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning src/server.js",
-    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
-    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
-    "seed": "node --disable-warning=ExperimentalWarning scripts/seed.js",
-    "export": "node --disable-warning=ExperimentalWarning scripts/export-static.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "build": "node scripts/build.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:e2e": "node test/e2e.browser.mjs"
   },
   "dependencies": {
-    "@fastify/multipart": "^9.4.0",
-    "@fastify/rate-limit": "^10.3.0",
-    "@fontsource/instrument-sans": "^5.3.1",
-    "@fontsource/instrument-serif": "^5.3.1",
-    "fastify": "^5.12.9",
-    "qrcode": "^1.5.4",
-    "sharp": "^0.35.6"
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "pica": "^10.0.3",
+    "wrangler": "^4.173.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "The site's database: photos, galleries, page text, enquiries and the admin account."
+      },
+      "BUCKET": {
+        "description": "Photo storage: your untouched originals and the sized copies the site shows."
+      },
+      "SETUP_CODE": {
+        "description": "Any long phrase. You type it once on /admin to make your admin account."
+      }
+    }
   }
 }

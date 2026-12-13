@@ -1,31 +1,46 @@
-import { db, getSettings } from './db.js';
-import { config } from './config.js';
-import { pictureData } from './images.js';
+// Builds the public pages from one snapshot of the database. Rendering itself never waits on the database.
+import { mergeSettings } from './db.js';
+import { ASSET_VERSION } from './asset-version.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const paras = (text) => String(text || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
   .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
-
-let assetVersion = '1';
-export function setAssetVersion(v) { assetVersion = v; }
+const assetVersion = ASSET_VERSION;
 
 // ---------- data ----------
-const READY = `p.status = 'ready'`;
-export function galleryPhotos(galleryId) {
-  return db.prepare(`SELECT p.* FROM gallery_photos gp JOIN photos p ON p.id = gp.photo_id WHERE gp.gallery_id = ? AND ${READY} ORDER BY gp.position, p.id`).all(galleryId);
-}
-export function publishedGalleries() {
-  return db.prepare(`SELECT g.*, (SELECT COUNT(*) FROM gallery_photos gp JOIN photos p ON p.id = gp.photo_id WHERE gp.gallery_id = g.id AND ${READY}) AS n
-    FROM galleries g WHERE g.kind = 'gallery' AND g.published = 1 ORDER BY g.position, g.id`).all().filter((g) => g.n > 0);
-}
-function coverFor(g) {
-  if (g.cover_photo_id) {
-    const p = db.prepare(`SELECT p.* FROM photos p WHERE p.id = ? AND ${READY}`).get(g.cover_photo_id);
-    if (p) return p;
+/** Reads everything the public pages need in one round trip. */
+export async function loadSnapshot(env) {
+  const [s, p, g, gp] = await env.DB.batch([
+    env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('site','about','contact')"),
+    env.DB.prepare("SELECT id, uid, width, height, color, lqip, alt, caption, variants FROM photos WHERE status = 'ready' ORDER BY id DESC"),
+    env.DB.prepare('SELECT id, kind, slug, title, description, cover_photo_id, published, position FROM galleries ORDER BY position, id'),
+    env.DB.prepare('SELECT gallery_id, photo_id FROM gallery_photos ORDER BY position, photo_id'),
+  ]);
+  const photos = new Map();
+  for (const row of p.results) photos.set(row.id, { ...row, variants: JSON.parse(row.variants || '[]') });
+  const members = new Map();
+  for (const r of gp.results) {
+    const ph = photos.get(r.photo_id); if (!ph) continue;
+    if (!members.has(r.gallery_id)) members.set(r.gallery_id, []);
+    members.get(r.gallery_id).push(ph);
   }
-  return galleryPhotos(g.id)[0];
+  return { settings: mergeSettings(s.results), photos, galleries: g.results, members, base: '' };
 }
-const photoById = (id) => (id ? db.prepare(`SELECT p.* FROM photos p WHERE p.id = ? AND ${READY}`).get(id) : null);
+const galleryPhotos = (snap, id) => snap.members.get(id) || [];
+const publishedGalleries = (snap) => snap.galleries.filter((g) => g.kind === 'gallery' && g.published && galleryPhotos(snap, g.id).length);
+const coverFor = (snap, g) => (g.cover_photo_id && snap.photos.get(g.cover_photo_id)) || galleryPhotos(snap, g.id)[0];
+const photoById = (snap, id) => (id ? snap.photos.get(Number(id)) || null : null);
+
+export function pictureData(p) {
+  const v = p.variants;
+  const by = (ext) => v.filter((x) => x.ext === ext).sort((a, b) => a.w - b.w);
+  const url = (x) => `/media/${p.uid}/${x.file}`;
+  const set = (ext) => by(ext).map((x) => `${url(x)} ${x.w}w`).join(', ');
+  const jpgs = by('jpg');
+  const mid = jpgs.find((x) => x.w >= 1200) || jpgs.at(-1);
+  const big = jpgs.at(-1);
+  return { avif: '', webp: set('webp'), jpg: set('jpg'), src: mid ? url(mid) : '', full: big ? url(big) : '' };
+}
 
 // ---------- pieces ----------
 const ICONS = {
@@ -47,8 +62,7 @@ function socialLinks(site) {
 function picture(p, { sizes, eager = false, high = false, cls = '' } = {}) {
   const d = pictureData(p);
   return `<picture>
-<source type="image/avif" srcset="${d.avif}" sizes="${sizes}">
-<source type="image/webp" srcset="${d.webp}" sizes="${sizes}">
+${d.webp ? `<source type="image/webp" srcset="${d.webp}" sizes="${sizes}">` : ''}
 <img src="${d.src}" srcset="${d.jpg}" sizes="${sizes}" width="${p.width}" height="${p.height}" alt="${esc(p.alt)}"${cls ? ` class="${cls}"` : ''} loading="${eager ? 'eager' : 'lazy'}" decoding="async"${high ? ' fetchpriority="high"' : ''}>
 </picture>`;
 }
@@ -75,16 +89,16 @@ function wall(photos, { eagerCount = 4, label = 'Photographs' } = {}) {
     const d = pictureData(p);
     const style = `--c2:${two[i].c};--r2:${two[i].r};--c3:${three[i].c};--r3:${three[i].r};--s:${two[i].s};background:${p.color} url(${p.lqip}) center/cover`;
     const cap = p.caption ? ` data-caption="${esc(p.caption)}"` : '';
-    return `<li style="${style}"><a href="${d.full}" data-avif="${d.avif}" data-webp="${d.webp}" data-jpg="${d.jpg}" data-w="${p.width}" data-h="${p.height}"${cap} aria-label="Open photo ${i + 1} of ${photos.length}${p.alt ? `: ${esc(p.alt)}` : ''}">${picture(p, { sizes: WALL_SIZES, eager: i < eagerCount, high: i < 2 })}</a></li>`;
+    return `<li style="${style}"><a href="${d.full}" data-webp="${d.webp}" data-jpg="${d.jpg}" data-w="${p.width}" data-h="${p.height}"${cap} aria-label="Open photo ${i + 1} of ${photos.length}${p.alt ? `: ${esc(p.alt)}` : ''}">${picture(p, { sizes: WALL_SIZES, eager: i < eagerCount, high: i < 2 })}</a></li>`;
   }).join('\n');
   return `<div class="wall-box"><ul class="wall" aria-label="${esc(label)}">\n${items}\n</ul></div>`;
 }
 
-function layout({ title, description, path, body, image, settings, jsonld = true, noindex = false }) {
-  const s = settings.site;
-  const galleries = publishedGalleries();
-  const url = config.siteUrl + path;
-  const ogImage = image ? config.siteUrl + pictureData(image).src : '';
+function layout(snap, { title, description, path, body, image, jsonld = true, noindex = false }) {
+  const s = snap.settings.site, base = snap.base;
+  const galleries = publishedGalleries(snap);
+  const url = base + path;
+  const ogImage = image ? base + pictureData(image).src : '';
   const fullTitle = title ? `${title} | ${s.name}` : `${s.name} | ${s.tagline}`;
   const current = (href) => (path === href || (href !== '/' && path.startsWith(href)) ? ' aria-current="page"' : '');
   const pfLinks = galleries.map((g) => `<li><a href="/portfolio/${esc(g.slug)}"${current(`/portfolio/${g.slug}`)}>${esc(g.title)}</a></li>`).join('');
@@ -93,7 +107,7 @@ function layout({ title, description, path, body, image, settings, jsonld = true
     : '';
   const nav = `<li><a href="/"${path === '/' ? ' aria-current="page"' : ''}>Home</a></li>${portfolioNav}<li><a href="/about"${current('/about')}>About</a></li><li><a href="/contact"${current('/contact')}>Contact</a></li>`;
   const ld = jsonld ? `<script type="application/ld+json">${JSON.stringify({
-    '@context': 'https://schema.org', '@type': 'ProfessionalService', name: s.name, url: config.siteUrl + '/',
+    '@context': 'https://schema.org', '@type': 'ProfessionalService', name: s.name, url: base + '/',
     description: s.description, image: ogImage || undefined, email: s.email || undefined, telephone: s.phone || undefined,
     address: { '@type': 'PostalAddress', addressLocality: s.location || undefined },
     sameAs: [s.instagram && `https://instagram.com/${s.instagram.replace(/^@/, '')}`, s.facebook].filter(Boolean),
@@ -148,39 +162,36 @@ ${body}
 }
 
 // ---------- pages ----------
-export function renderHome() {
-  const settings = getSettings();
-  const home = db.prepare("SELECT id FROM galleries WHERE kind = 'home'").get();
-  let photos = home ? galleryPhotos(home.id) : [];
-  if (!photos.length) photos = db.prepare(`SELECT p.* FROM photos p WHERE ${READY} ORDER BY p.id DESC LIMIT 30`).all();
-  const body = `<h1 class="vh">${esc(settings.site.name)}: ${esc(settings.site.tagline)}</h1>\n${wall(photos, { eagerCount: 6, label: 'Selected work' })}`;
-  return layout({ path: '/', body, image: photos[0], settings });
+export function renderHome(snap) {
+  const home = snap.galleries.find((g) => g.kind === 'home');
+  let photos = home ? galleryPhotos(snap, home.id) : [];
+  if (!photos.length) photos = [...snap.photos.values()].slice(0, 30);
+  const s = snap.settings.site;
+  const body = `<h1 class="vh">${esc(s.name)}: ${esc(s.tagline)}</h1>\n${wall(photos, { eagerCount: 6, label: 'Selected work' })}`;
+  return layout(snap, { path: '/', body, image: photos[0] });
 }
 
-export function renderPortfolio() {
-  const settings = getSettings();
-  const gs = publishedGalleries();
+export function renderPortfolio(snap) {
+  const gs = publishedGalleries(snap);
   const tiles = gs.map((g, i) => {
-    const c = coverFor(g);
+    const c = coverFor(snap, g);
     return `<li><a href="/portfolio/${esc(g.slug)}"><span class="tile" style="background:${c.color} url(${c.lqip}) center/cover">${picture(c, { sizes: '(min-width: 900px) 33vw, 50vw', eager: i < 4, cls: 'cover' })}</span><span class="tile-name">${esc(g.title)}</span></a></li>`;
   }).join('\n');
   const body = `<header class="page-head"><h1>Portfolio</h1></header>\n<ul class="tiles">${tiles || '<li class="empty">Galleries are on their way.</li>'}</ul>`;
-  return layout({ title: 'Portfolio', path: '/portfolio', body, image: gs[0] && coverFor(gs[0]), settings });
+  return layout(snap, { title: 'Portfolio', path: '/portfolio', body, image: gs[0] && coverFor(snap, gs[0]) });
 }
 
-export function renderGallery(slug) {
-  const g = db.prepare("SELECT * FROM galleries WHERE slug = ? AND kind = 'gallery' AND published = 1").get(slug);
+export function renderGallery(snap, slug) {
+  const g = snap.galleries.find((x) => x.slug === slug && x.kind === 'gallery' && x.published);
   if (!g) return null;
-  const settings = getSettings();
-  const photos = galleryPhotos(g.id);
+  const photos = galleryPhotos(snap, g.id);
   const body = `<header class="page-head"><h1>${esc(g.title)}</h1>${g.description ? `<div class="intro">${paras(g.description)}</div>` : ''}</header>\n${wall(photos, { label: g.title })}`;
-  return layout({ title: g.title, description: g.description ? g.description.slice(0, 160) : undefined, path: `/portfolio/${g.slug}`, body, image: coverFor(g), settings });
+  return layout(snap, { title: g.title, description: g.description ? g.description.slice(0, 160) : undefined, path: `/portfolio/${g.slug}`, body, image: coverFor(snap, g) });
 }
 
-export function renderAbout() {
-  const settings = getSettings();
-  const a = settings.about;
-  const p = photoById(a.photo_id);
+export function renderAbout(snap) {
+  const a = snap.settings.about;
+  const p = photoById(snap, a.photo_id);
   const body = `<article class="about${p ? '' : ' no-photo'}">
 ${p ? `<div class="about-photo" style="background:${p.color} url(${p.lqip}) center/cover">${picture(p, { sizes: '(min-width: 900px) 40vw, 100vw', eager: true, high: true })}</div>` : ''}
 <div class="about-text">
@@ -190,12 +201,10 @@ ${paras(a.body)}
 <p><a class="btn" href="/contact">Get in touch</a></p>
 </div>
 </article>`;
-  return layout({ title: a.title, description: a.lead || undefined, path: '/about', body, image: p, settings });
+  return layout(snap, { title: a.title, description: a.lead || undefined, path: '/about', body, image: p });
 }
-
-export function renderContact({ sent = false } = {}) {
-  const settings = getSettings();
-  const c = settings.contact, s = settings.site;
+export function renderContact(snap, { sent = false } = {}) {
+  const c = snap.settings.contact, s = snap.settings.site;
   const opts = (c.types || []).map((t) => `<option>${esc(t)}</option>`).join('');
   const direct = [
     s.email && `<li>Email <a href="mailto:${esc(s.email)}">${esc(s.email)}</a></li>`,
@@ -216,20 +225,19 @@ export function renderContact({ sent = false } = {}) {
   <div class="f"><label for="f-place">Place or island</label><input id="f-place" name="place" maxlength="120"></div>
   <div class="f wide"><label for="f-msg">Message *</label><textarea id="f-msg" name="message" rows="6" required maxlength="4000"></textarea></div>
   <div class="hp" aria-hidden="true"><label for="f-web">Leave empty</label><input id="f-web" name="website" tabindex="-1" autocomplete="off"></div>
-  <input type="hidden" name="t" value="${Date.now()}">
+  <input type="hidden" name="t" value="">
   <button class="btn" type="submit">Send message</button>
 </form>
 </section>`;
-  return layout({ title: c.title, path: '/contact', body, settings });
+  return layout(snap, { title: c.title, path: sent ? '/contact' : '/contact', body });
 }
 
-export function renderNotFound() {
-  const settings = getSettings();
-  return layout({ title: 'Page not found', path: '/404', noindex: true, jsonld: false, settings,
+export function renderNotFound(snap) {
+  return layout(snap, { title: 'Page not found', path: '/404', noindex: true, jsonld: false,
     body: '<section class="page-head missing"><h1>That page is not here</h1><p><a class="btn" href="/">Back to the photos</a></p></section>' });
 }
 
-export function renderSitemap() {
-  const urls = ['/', '/portfolio', '/about', '/contact', ...publishedGalleries().map((g) => `/portfolio/${g.slug}`)];
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${esc(config.siteUrl + u)}</loc></url>`).join('\n')}\n</urlset>\n`;
+export function renderSitemap(snap) {
+  const urls = ['/', '/portfolio', '/about', '/contact', ...publishedGalleries(snap).map((g) => `/portfolio/${g.slug}`)];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${esc(snap.base + u)}</loc></url>`).join('\n')}\n</urlset>\n`;
 }

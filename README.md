@@ -1,41 +1,34 @@
-# Saamiu Photography website
+# Saamiu Photography
 
-A fast, mobile-first photography portfolio in the style of a clean photo wall, with a secure admin to manage photos, galleries and text.
+Website and admin for Saamiu Photography, a photographer in the Maldives. Mobile first, fast, and built to run on Cloudflare's free plan.
 
-## What is in it
-- **Public site**: home photo wall (2 columns on phones, 3 on computers), Portfolio with one page per gallery, About, Contact with an enquiry form, full-screen photo viewer with swipe and keyboard.
-- **Admin** at `/admin`: upload photos (drag and drop, many at once), descriptions and captions, galleries (order, cover, publish or hide), home page photo order, About and Contact text, site details and social links, enquiries inbox, password change, two-step sign-in codes, activity log.
+To put it online, follow [DEPLOY.md](DEPLOY.md).
 
-## Photo quality
-- The original file is stored untouched (byte for byte) and can be downloaded again from the admin.
-- The site shows copies made from it with Lanczos resizing: AVIF, WebP and JPEG at 480, 800, 1200, 1600, 2400 and 3200 px wide (never enlarged), full colour detail (4:4:4) and the photo's own colour profile kept.
-- Location data (GPS) is removed from the copies; a copyright line is added to the JPEGs.
-- Browsers pick the smallest copy that is sharp for their screen. Settings are in `src/config.js`.
+## What it does
 
-## Speed
-- Pages are built once, compressed (Brotli and gzip) and served from memory; they rebuild only when you change something.
-- Photo layout is worked out on the server, so nothing jumps while photos load; each photo shows a tiny blurred preview first.
-- Photo files have content-based names and are cached by browsers for a year.
-- The site needs about 12 KB of CSS and JavaScript, with no outside scripts.
+- **Public site**: a photo wall on the home page, portfolio galleries, a full-screen photo viewer, About and Contact pages, sitemap and social sharing tags. Pages work without JavaScript.
+- **Admin** at `/admin`: upload photos, arrange the home page and galleries by dragging, edit page text and site details, read enquiries from the contact form, and manage the account.
+- **Photo quality**: the original file is stored byte for byte and can be downloaded again. The admin page makes the copies the site shows in your browser before uploading: WebP and JPEG at 480 to 3200 pixels wide, resized with a high-quality filter (pica, Lanczos-type with gentle sharpening), rotated the right way, with the copyright and name written into each JPEG and location data left out. Visitors get the right size for their screen.
+- **Speed**: pages are built once after each change and kept in memory; photos and site files are cached by browsers for a year; a tiny blurred preview shows while each photo loads, and the wall is laid out on the server so nothing jumps.
+- **Security**: passwords are stretched in the browser (PBKDF2, 600,000 rounds) so the server never sees them; optional two-step sign-in codes; sign-in lockout after 5 wrong tries; HttpOnly SameSite=Strict session cookies; CSRF tokens and same-site checks on every change; strict Content Security Policy and other security headers; an activity log; every upload is checked against its SHA-256 hash and file type.
 
-## Security
-- Passwords hashed with scrypt; sign-in locks for 15 minutes after 5 wrong tries; login is rate-limited.
-- Two-step sign-in with any authenticator app (codes cannot be reused).
-- Session cookie is HttpOnly, SameSite=Strict and Secure; sessions expire after 2 hours idle or 12 hours.
-- Every admin change needs a CSRF token and a same-site origin.
-- Strict Content-Security-Policy (no outside scripts), HSTS, no framing, nosniff.
-- Uploads are checked by actually decoding them; anything that is not a photo is rejected. Size and pixel limits apply.
-- Originals are never served publicly. The admin is hidden from search engines.
+## Files
 
-## Run it
-Needs Node.js 22.5 or newer.
+- `src/worker.js` routes, page cache, photos from R2, contact form
+- `src/render.js` the public pages
+- `src/admin-api.js` the admin API, including the four-step upload
+- `src/auth.js` sessions, password keys, two-step codes
+- `src/db.js` database tables (made automatically on first run) and defaults
+- `public/assets` site CSS, JavaScript, fonts
+- `public/admin` the admin page; `photo-copies.js` makes the sized copies
+- `wrangler.jsonc` Cloudflare settings
+
+## Working on it locally
+
 ```
 npm install
-cp .env.example .env      # then edit it
-npm run create-admin      # choose a username and password
-npm start                 # http://localhost:3000, admin at /admin
+cp .dev.vars.example .dev.vars
+npm run dev
 ```
-Optional sample content: `npm run seed`. Tests: `npm test`.
 
-## Hosting
-It is one small Node app with an SQLite database and a folder of photos (`DATA_DIR`). It needs a host with a **persistent disk**, for example a small VPS (DigitalOcean, Hetzner) or Render with a disk. Put Cloudflare in front for HTTPS and a worldwide cache. Back up `DATA_DIR` regularly: it holds everything.
+Then open http://localhost:8787/admin and use the `SETUP_CODE` from `.dev.vars`. A full browser test is in `test/e2e.browser.mjs`.

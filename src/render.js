@@ -2,6 +2,9 @@
 import { mergeSettings } from './db.js';
 import { ASSET_VERSION } from './asset-version.js';
 
+// Saamiu monogram (italic S in a ring), drawn in the text colour.
+const BRAND_MARK = '<svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="48.88" fill="none" stroke="currentColor" stroke-width="2.25"/><path fill="currentColor" d="M45.98 78.64Q43.81 78.64 41.37 78.17Q38.93 77.71 36.8 76.89Q34.66 76.08 33.42 74.99Q33.04 74.61 32.92 74.22Q32.8 73.83 32.96 73.06L35.13 60.89Q35.36 59.49 36.37 59.49Q37.3 59.49 37.3 61.04L37.38 64.07Q37.53 70.58 39.62 73.44Q41.72 76.31 46.44 76.31Q50.78 76.31 53.65 73.17Q56.52 70.03 56.52 64.76Q56.52 61.35 54.66 57.63Q52.8 53.91 49.47 50.19Q45.51 45.78 43.62 42.13Q41.72 38.49 41.72 34.46Q41.72 31.28 43.27 28.3Q44.82 25.32 47.96 23.34Q51.09 21.36 55.98 21.36Q62.72 21.36 66.28 24.39Q67.37 25.24 67.06 26.94L64.89 38.26Q64.66 39.42 63.8 39.42Q62.95 39.42 62.8 38.1L62.72 36.48Q62.41 30.2 60.98 26.9Q59.54 23.61 55.28 23.61Q52.18 23.61 50.32 25.01Q48.46 26.4 47.61 28.45Q46.75 30.51 46.75 32.52Q46.75 34.77 47.37 36.83Q47.99 38.88 49.51 41.16Q51.02 43.45 53.65 46.71Q57.37 51.12 59.46 55.15Q61.56 59.18 61.56 62.98Q61.56 67.55 59.5 71.08Q57.45 74.61 53.96 76.62Q50.47 78.64 45.98 78.64Z"/></svg>';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const paras = (text) => String(text || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
   .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
@@ -131,13 +134,14 @@ ${ogImage ? `<meta property="og:image" content="${esc(ogImage)}"><meta name="twi
 <link rel="preload" href="/assets/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css?v=${assetVersion}">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <script src="/assets/site.js?v=${assetVersion}" defer></script>
 ${ld}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="head">
-  <a class="brand" href="/" aria-label="${esc(s.name)}, home"><span class="brand-name">${esc(s.wordmark || s.name)}</span><span class="brand-sub">Photography</span></a>
+  <a class="brand" href="/" aria-label="${esc(s.name)}, home">${BRAND_MARK}<span class="brand-text"><span class="brand-name">${esc(s.wordmark || s.name)}</span><span class="brand-sub">photography</span></span></a>
   <nav class="nav" aria-label="Main"><ul>${nav}</ul></nav>
   ${socialLinks(s)}
   <a class="menu-btn" href="#site-menu" aria-label="Menu" aria-haspopup="dialog"><span></span><span></span></a>

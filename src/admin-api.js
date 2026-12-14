@@ -1,4 +1,4 @@
-// The admin's API: sign-in, photos (sized in the browser, stored in R2), galleries, page text, enquiries, security.
+// The admin's API: sign-in, photos (sized in the browser, stored in the photo databases), galleries, page text, enquiries, security.
 import QRCode from 'qrcode';
 import { one, all, run, stmt, batch, audit, auditStmt, getSettings, saveSettingStmt, bumpVersionStmt, DEFAULT_SETTINGS, rateLimit } from './db.js';
 import * as A from './auth.js';
@@ -9,7 +9,7 @@ const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const slugify = (s) => str(s, 200).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 
-export const LIMITS = { originalBytes: 95 * 1024 * 1024, copyBytes: 40 * 1024 * 1024, maxSide: 20000, maxCopies: 24 };
+export const LIMITS = { originalBytes: 50 * 1024 * 1024, copyBytes: 40 * 1024 * 1024, maxSide: 20000, maxCopies: 24 };
 const FILE_RE = /^(\d{2,5})-([0-9a-f]{10})\.(webp|jpg)$/;
 const ORIGINAL_TYPES = {
   'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tiff',
@@ -41,7 +41,7 @@ function sniff(bytes) {
   if (s(4, 4) === 'ftyp') { const brand = s(8, 4); return /avi[fs]/.test(brand) ? 'avif' : 'heic'; }
   return '';
 }
-/** Streams the request body to R2 without holding it in memory, checking its type and size on the way. */
+/** Streams the request body to photo storage without holding it in memory, checking its type and size on the way. */
 async function streamToR2(env, req, key, { maxBytes, sha256, accept, contentType }) {
   const len = Number(req.headers.get('content-length'));
   if (!Number.isFinite(len) || len <= 0) throw HttpError(411, 'The upload has no size.');
@@ -247,7 +247,7 @@ export async function adminApi(req, env, ctx, { url, secure, ip, base }) {
       photoUid, name, key, format, width, height, bytes, hash, color, lqip, JSON.stringify(copies));
     return json({ id: r.meta.last_row_id, uid: photoUid, need_original: true });
   }
-  // Step 2: the untouched original goes to R2, checked against the hash the browser worked out.
+  // Step 2: the untouched original goes to photo storage, checked against the hash the browser worked out.
   if ((m = route.match(/^\/photos\/(\d+)\/original$/)) && method === 'PUT') {
     const p = await one(env, 'SELECT * FROM photos WHERE id = ?', id());
     if (!p || p.status !== 'uploading') throw HttpError(404, 'Photo not found.');

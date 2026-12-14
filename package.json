@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "Saamiu Photography website and admin, running on Cloudflare Workers with D1 and R2.",
+  "description": "Saamiu Photography website and admin, running on Cloudflare's free plan (Workers and D1).",
   "scripts": {
     "build": "node scripts/build.js",
     "dev": "wrangler dev",
@@ -20,10 +20,19 @@
   "cloudflare": {
     "bindings": {
       "DB": {
-        "description": "The site's database: photos, galleries, page text, enquiries and the admin account."
+        "description": "The site's database: galleries, page text, enquiries, the admin account and the list of photo files."
       },
-      "BUCKET": {
-        "description": "Photo storage: your untouched originals and the sized copies the site shows."
+      "FILES_1": {
+        "description": "Photo storage 1 of 4: pieces of your untouched originals and the sized copies."
+      },
+      "FILES_2": {
+        "description": "Photo storage 2 of 4: pieces of your untouched originals and the sized copies."
+      },
+      "FILES_3": {
+        "description": "Photo storage 3 of 4: pieces of your untouched originals and the sized copies."
+      },
+      "FILES_4": {
+        "description": "Photo storage 4 of 4: pieces of your untouched originals and the sized copies."
       },
       "SETUP_CODE": {
         "description": "Any long phrase. You type it once on /admin to make your admin account."

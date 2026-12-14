@@ -2,7 +2,7 @@
   // Saamiu Photography on Cloudflare's free plan.
   // The database (D1) and photo storage (R2) are created by Cloudflare on the first deploy.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "saamiu-photography",
+  "name": "saamiu-photography-horizon",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -14,7 +14,7 @@
     "not_found_handling": "none",
     "run_worker_first": ["/admin", "/admin/*", "!/admin/assets/*"]
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "saamiu-photography" }],
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "saamiu-photography" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "saamiu-photography-horizon" }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "saamiu-photography-horizon" }],
   "observability": { "enabled": true }
 }

@@ -2,6 +2,7 @@
 import { ensureSchema, siteVersion, run, rateLimit } from './db.js';
 import * as R from './render.js';
 import { adminApi } from './admin-api.js';
+import { fileStore } from './files.js';
 
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -56,7 +57,7 @@ async function servePage(req, env, base, key, build, type = 'text/html; charset=
   return new Response(req.method === 'HEAD' ? null : entry.body, { status, headers });
 }
 
-// ---------- photos from R2: names carry a content hash, so browsers keep them for a year ----------
+// ---------- photos (kept in the free D1 photo databases): names carry a content hash, so browsers keep them for a year ----------
 const MEDIA_TYPES = { webp: 'image/webp', jpg: 'image/jpeg' };
 async function serveMedia(req, env, ctx, uid, file) {
   if (!/^[A-Za-z0-9_-]{6,32}$/.test(uid) || !/^\d{2,5}-[0-9a-f]{10}\.(webp|jpg)$/.test(file)) return null;
@@ -103,6 +104,8 @@ async function enquiry(req, env, ip) {
 }
 
 async function handle(req, env, ctx) {
+  // Photos live in the free D1 photo databases. If an R2 bucket is ever connected as BUCKET, it is used instead.
+  if (!env.BUCKET) env = { ...env, BUCKET: fileStore(env) };
   const url = new URL(req.url);
   const path = url.pathname;
   const secure = url.protocol === 'https:';

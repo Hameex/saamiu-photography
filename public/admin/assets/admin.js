@@ -211,7 +211,7 @@ async function upload(files, main) {
     const note = li.children[1], bar = $('progress', li);
     const say = (t, bad = false) => { note.textContent = t; note.className = bad ? 'err' : 'muted'; };
     try {
-      if (f.size > 95 * 1048576) throw new Error('Too large: photos can be up to 95 MB.');
+      if (f.size > 50 * 1048576) throw new Error('Too large: photos can be up to 50 MB.');
       say('Checking…');
       const hash = await sha256(f);
       const check = await api('POST', '/api/admin/photos/check', { hash });

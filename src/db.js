@@ -1,4 +1,5 @@
 // Database helpers for Cloudflare D1, plus the site's default text.
+import { INDEX_SCHEMA } from './files.js';
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS photos (
@@ -36,7 +37,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)`,
   `INSERT OR IGNORE INTO galleries(kind, slug, title, published) VALUES ('home', 'home', 'Home page', 1)`,
   `INSERT OR IGNORE INTO settings(key, value) VALUES ('_version', '1')`,
-  `INSERT OR REPLACE INTO settings(key, value) VALUES ('_schema', '1')`,
+  ...INDEX_SCHEMA,
+  `INSERT OR REPLACE INTO settings(key, value) VALUES ('_schema', '2')`,
 ];
 
 const nul = (a) => a.map((x) => (x === undefined ? null : x));
@@ -54,7 +56,7 @@ export function ensureSchema(env) {
     ready = (async () => {
       try {
         const r = await env.DB.prepare("SELECT value FROM settings WHERE key = '_schema'").first();
-        if (r && r.value === '1') return;
+        if (r && r.value === '2') return;
       } catch { /* tables not there yet */ }
       await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
     })().catch((e) => { ready = null; throw e; });

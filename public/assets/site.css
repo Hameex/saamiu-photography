@@ -170,3 +170,16 @@ a { color: inherit; }
   .v-prev { left: 18px; } .v-next { right: 18px; } .v-close { top: 14px; right: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* ---------- horizon logo ---------- */
+.brand { gap: 12px; }
+.brand-mark { width: 42px; height: 42px; }
+.brand-name { font: 400 30px/0.9 var(--serif); letter-spacing: 0; text-transform: none; margin-right: 0; }
+.brand-sub { font: 500 8.5px/1 var(--sans); letter-spacing: .38em; text-transform: uppercase; margin-top: 5px; color: #333; }
+@media (min-width: 900px) {
+  .brand { flex-direction: row; gap: 18px; }
+  .brand-mark { width: 70px; height: 70px; }
+  .brand-text { align-items: flex-start; }
+  .brand-name { font-size: 52px; padding-left: 0; }
+  .brand-sub { font-size: 12px; margin-top: 8px; padding-left: 2px; }
+}

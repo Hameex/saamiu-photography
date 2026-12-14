@@ -1,2 +1,2 @@
 // Made by scripts/build.js. Do not edit.
-export const ASSET_VERSION = 'd30690e558';
+export const ASSET_VERSION = '622c1aa89e';

@@ -51,15 +51,50 @@ const ICONS = {
   facebook: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21v-7.5h2.6l.4-3H14V8.7c0-.9.3-1.5 1.5-1.5H17V4.5c-.3 0-1.2-.1-2.3-.1-2.3 0-3.7 1.4-3.7 3.9v2.2H8.5v3H11V21"/></svg>',
   whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-3.9A8 8 0 1 1 8 19z"/><path d="M9 8.5c0 3.2 3 6.4 6.5 6.6l1-1.4-2-1-1 .9c-1-.4-2.4-1.8-2.8-2.8l.9-1-1-2-1.4 1z" class="fill"/></svg>',
   email: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg>',
+  tiktok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.8v10.8a3.6 3.6 0 1 1-3.6-3.6M14 3.8c.4 2.5 2.1 4.2 4.7 4.4"/></svg>',
+  youtube: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="5.5" width="18.4" height="13" rx="3.6"/><path d="M10.2 9.2v5.6l4.8-2.8z" class="fill"/></svg>',
+  pinterest: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M11.3 10.4 9.2 20.3M10.3 13.8c.5.9 1.4 1.4 2.6 1.4 2.4 0 3.9-2 3.9-4.5 0-2.4-2-4.2-4.7-4.2-3 0-4.7 2-4.7 4.3 0 1 .4 2 1.1 2.4"/></svg>',
+  linkedin: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.6"/><path d="M8.2 10.6V16.4M8.2 7.6v.2M11.6 16.4v-5.8M11.6 13.2c0-1.6 1-2.7 2.4-2.7s2.2.9 2.2 2.7v3.2"/></svg>',
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 4.5h4.2l10.6 15h-4.2zM18.8 4.5l-5.9 6.6M10.9 13.4 5.2 19.5"/></svg>',
+  threads: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 10.6c-.6-2.1-2.1-3.2-4.2-3.2-2.5 0-4.2 1.9-4.2 4.6s1.7 4.6 4 4.6c2.2 0 3.6-1.5 3.6-3.4 0-1.6-1.2-2.6-3-2.6-1.6 0-2.7.8-2.7 1.9 0 1 .8 1.7 2 1.7 2.4 0 3.6-1.9 3.6-4.6M18.7 8.3C17.6 5.5 15.2 3.8 12 3.8 7 3.8 4 7.2 4 12s3 8.2 8 8.2c3.5 0 6-1.6 7.1-4.2"/></svg>',
+  behance: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4.4a2.3 2.3 0 0 1 0 4.6H3zM3 11.6h5a2.7 2.7 0 0 1 0 5.4H3zM3 7v10M14 13.6h6.8a3.4 3.4 0 1 0-1 2.6M14.6 7.4h5"/></svg>',
 };
-function socialLinks(site) {
-  const out = [];
-  if (site.instagram) out.push(['instagram', `https://instagram.com/${site.instagram.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '')}`, 'Instagram']);
-  if (site.facebook) out.push(['facebook', /^https?:\/\//.test(site.facebook) ? site.facebook : `https://facebook.com/${site.facebook}`, 'Facebook']);
-  if (site.whatsapp) out.push(['whatsapp', `https://wa.me/${site.whatsapp.replace(/\D/g, '')}`, 'WhatsApp']);
-  if (site.email) out.push(['email', `mailto:${site.email}`, 'Email']);
+// Each network: settings key, label, and how a plain name becomes an address.
+const NETWORKS = [
+  ['instagram', 'Instagram', (h) => `https://instagram.com/${h}`],
+  ['facebook', 'Facebook', (h) => `https://facebook.com/${h}`],
+  ['tiktok', 'TikTok', (h) => `https://www.tiktok.com/@${h}`],
+  ['youtube', 'YouTube', (h) => `https://www.youtube.com/@${h}`],
+  ['pinterest', 'Pinterest', (h) => `https://pinterest.com/${h}`],
+  ['linkedin', 'LinkedIn', (h) => `https://www.linkedin.com/in/${h}`],
+  ['x', 'X', (h) => `https://x.com/${h}`],
+  ['threads', 'Threads', (h) => `https://www.threads.net/@${h}`],
+  ['behance', 'Behance', (h) => `https://www.behance.net/${h}`],
+];
+/** Turns what was typed in the admin (a name, @name or a full address) into a safe link, or '' if it can't. */
+function profileUrl(value, make) {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? u.toString() : ''; } catch { return ''; } }
+  const h = v.replace(/^@/, '').replace(/^(www\.)?[a-z0-9.-]+\.[a-z]{2,}\/(@|in\/)?/i, '').replace(/\/+$/, '');
+  return /^[\w.\-]{1,100}$/.test(h) ? make(h) : '';
+}
+export const profileLinks = (site) => NETWORKS.map(([k, label, make]) => [k, profileUrl(site[k], make), label]).filter(([, url]) => url);
+function socialLinks(site, { max = 99, contact = true } = {}) {
+  const out = profileLinks(site);
+  if (contact && site.whatsapp) out.push(['whatsapp', `https://wa.me/${site.whatsapp.replace(/\D/g, '')}`, 'WhatsApp']);
+  if (contact && site.email) out.push(['email', `mailto:${site.email}`, 'Email']);
   if (!out.length) return '';
-  return `<ul class="social">${out.map(([k, href, label]) => `<li><a href="${esc(href)}" rel="me noopener" ${k === 'email' ? '' : 'target="_blank"'} aria-label="${label}">${ICONS[k]}</a></li>`).join('')}</ul>`;
+  return `<ul class="social">${out.slice(0, max).map(([k, href, label]) => `<li><a href="${esc(href)}" rel="me noopener" ${k === 'email' ? '' : 'target="_blank"'} aria-label="${label}" title="${label}">${ICONS[k]}</a></li>`).join('')}</ul>`;
+}
+
+/** Email and phone written out in the footer, so they can be copied as well as tapped. */
+function contactLine(site) {
+  const bits = [];
+  if (site.email) bits.push(`<a href="mailto:${esc(site.email)}">${esc(site.email)}</a>`);
+  const tel = site.phone || site.whatsapp;
+  if (tel) bits.push(`<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}">${esc(tel)}</a>`);
+  return bits.length ? `<p class="foot-contact">${bits.join('<span aria-hidden="true"> · </span>')}</p>` : '';
 }
 
 function picture(p, { sizes, eager = false, high = false, cls = '' } = {}) {
@@ -98,7 +133,7 @@ function wall(photos, { eagerCount = 4, label = 'Photographs' } = {}) {
 }
 
 function layout(snap, { title, description, path, body, image, jsonld = true, noindex = false }) {
-  const s = snap.settings.site, base = snap.base;
+  const s = snap.settings.site, c = snap.settings.contact, base = snap.base;
   const galleries = publishedGalleries(snap);
   const url = base + path;
   const ogImage = image ? base + pictureData(image).src : '';
@@ -113,7 +148,7 @@ function layout(snap, { title, description, path, body, image, jsonld = true, no
     '@context': 'https://schema.org', '@type': 'ProfessionalService', name: s.name, url: base + '/',
     description: s.description, image: ogImage || undefined, email: s.email || undefined, telephone: s.phone || undefined,
     address: { '@type': 'PostalAddress', addressLocality: s.location || undefined },
-    sameAs: [s.instagram && `https://instagram.com/${s.instagram.replace(/^@/, '')}`, s.facebook].filter(Boolean),
+    sameAs: profileLinks(s).map(([, url]) => url),
   }).replace(/</g, '\\u003c')}</script>` : '';
   return `<!doctype html>
 <html lang="en">
@@ -143,15 +178,17 @@ ${ld}
 <header class="head">
   <a class="brand" href="/" aria-label="${esc(s.name)}, home">${BRAND_MARK}<span class="brand-text"><span class="brand-name">${esc(s.wordmark || s.name)}</span><span class="brand-sub">Photography</span></span></a>
   <nav class="nav" aria-label="Main"><ul>${nav}</ul></nav>
-  ${socialLinks(s)}
+  ${socialLinks(s, { max: 4 })}
   <a class="menu-btn" href="#site-menu" aria-label="Menu" aria-haspopup="dialog"><span></span><span></span></a>
 </header>
 <main id="main">
 ${body}
 </main>
 <footer class="foot" id="site-menu">
-  <nav aria-label="Footer"><ul>${nav}</ul></nav>
+  ${path === '/contact' ? '' : `<div class="foot-cta"><p class="foot-lead">${esc(c.footer_lead)}</p><a class="btn" href="/contact">${esc(c.footer_button || 'Get in touch')}</a></div>`}
   ${socialLinks(s)}
+  ${contactLine(s)}
+  <nav aria-label="Menu"><ul>${nav}</ul></nav>
   <p class="copy">© ${new Date().getFullYear()} ${esc(s.copyright || s.name)}${s.location ? ` · ${esc(s.location)}` : ''}</p>
 </footer>
 <dialog class="viewer" aria-label="Photo viewer">

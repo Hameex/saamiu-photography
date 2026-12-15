@@ -98,8 +98,16 @@ a { color: inherit; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
 /* ---------- footer ---------- */
-.foot { text-align: center; padding: 46px 20px calc(30px + env(safe-area-inset-bottom)); }
-.foot nav ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; padding: 0; margin: 0 0 14px; }
+.foot { text-align: center; padding: 56px 20px calc(30px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); margin-top: 40px; }
+.foot-cta { margin: 0 0 30px; }
+.foot-lead { font: italic 400 26px/1.2 var(--serif); margin: 0 0 18px; }
+.foot .social { flex-wrap: wrap; gap: 2px; margin: 0 auto 10px; max-width: 440px; }
+.foot-contact { font-size: 14px; margin: 6px 0 0; color: var(--mute); }
+.foot-contact a { color: var(--ink); text-decoration: none; padding: 8px 2px; display: inline-block; }
+/* The menu is kept here for the phone menu and for browsers without JavaScript, but not shown twice. */
+.foot nav { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.foot:target nav { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+.foot nav ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; padding: 0; margin: 14px 0; }
 .foot nav a { display: inline-block; padding: 10px 2px; font-size: 14px; text-decoration: none; }
 .foot nav .sub { display: contents; }
 .foot nav .has-sub > a { font-weight: 500; }
@@ -113,6 +121,7 @@ a { color: inherit; }
 .menu-dlg ul.links a { display: block; padding: 9px 12px; font: italic 400 30px/1.15 var(--serif); text-decoration: none; }
 .menu-dlg ul.links .sub { list-style: none; padding: 0 0 6px; }
 .menu-dlg ul.links .sub a { font: 400 15px/1.4 var(--sans); color: var(--mute); padding: 6px; }
+.menu-dlg .social { flex-wrap: wrap; gap: 2px; max-width: 320px; }
 .menu-dlg .close { position: absolute; top: 12px; right: 10px; width: 48px; height: 48px; border: 0; background: none; cursor: pointer; }
 .menu-dlg .close svg, .viewer button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 [aria-current="page"] { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }

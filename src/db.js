@@ -76,6 +76,13 @@ export const DEFAULT_SETTINGS = {
     whatsapp: '',
     instagram: '',
     facebook: '',
+    tiktok: '',
+    youtube: '',
+    pinterest: '',
+    linkedin: '',
+    x: '',
+    threads: '',
+    behance: '',
     copyright: 'Saamiu Photography',
   },
   about: {
@@ -88,6 +95,8 @@ export const DEFAULT_SETTINGS = {
     title: 'Contact',
     intro: 'Tell me about your day, your trip or your project, and I will reply within two days.',
     types: ['Wedding', 'Travel or holiday', 'Portrait', 'Commercial', 'Something else'],
+    footer_lead: 'Planning a wedding, a trip or a shoot?',
+    footer_button: 'Check your date',
   },
 };
 

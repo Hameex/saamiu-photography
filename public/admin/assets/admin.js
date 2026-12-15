@@ -402,7 +402,8 @@ async function viewPages(main) {
   fieldsForm(a, { title: 'About page', fields: [['title', 'Page title'], ['lead', 'Opening line', 'One short sentence, shown large.'], ['body', 'Text', 'Leave an empty line between paragraphs.', 'long']],
     values: s.about, save: (d) => api('PUT', '/api/admin/settings/about', d),
     extra: `<div class="field"><label>Photo</label><div class="row">${ph ? `<img src="${esc(ph.thumb)}" alt="" width="64" height="64" style="object-fit:cover;border-radius:6px">` : '<span class="muted">No photo yet.</span>'}<button class="ghost small" type="button" id="ap">Choose photo</button></div></div>` });
-  fieldsForm(c, { title: 'Contact page', fields: [['title', 'Page title'], ['intro', 'Introduction', '', 'long'], ['types', 'Choices for “What is it for?”', 'One per line.', 'long']],
+  fieldsForm(c, { title: 'Contact page', fields: [['title', 'Page title'], ['intro', 'Introduction', '', 'long'], ['types', 'Choices for “What is it for?”', 'One per line.', 'long'],
+      ['footer_lead', 'Line at the bottom of every page', 'Invites people to get in touch.'], ['footer_button', 'Button under that line', 'It opens the contact page.']],
     values: s.contact, save: (d) => api('PUT', '/api/admin/settings/contact', d) });
   main.replaceChildren(...a.childNodes, ...c.childNodes);
   $('#ap', main).addEventListener('click', async () => { const [pid] = (await pickPhotos({ title: 'Choose the About photo', multiple: false })) || []; if (pid) { await api('PUT', '/api/admin/settings/about', { photo_id: pid }); toast('Photo saved'); viewPages(main); } });
@@ -413,8 +414,12 @@ async function viewSettings(main) {
   fieldsForm(main, { title: 'Site details', intro: 'Contact details only show on the site once you fill them in.',
     fields: [['name', 'Business name'], ['wordmark', 'Name in the logo', 'Shown large at the top, with “Photography” underneath.'], ['tagline', 'Tagline', 'Used in the browser tab and on Google.'],
       ['description', 'Short description for Google and social links', 'About 150 characters.', 'long'], ['location', 'Where you are based'], ['email', 'Email', '', 'email'],
-      ['phone', 'Phone', '', 'text'], ['whatsapp', 'WhatsApp number', 'With the country code, for example +960 7xx xxxx.'], ['instagram', 'Instagram name', 'For example saamiuphotography'],
-      ['facebook', 'Facebook page address'], ['copyright', 'Name in the copyright line']],
+      ['phone', 'Phone', '', 'text'], ['whatsapp', 'WhatsApp number', 'With the country code, for example +960 7xx xxxx.'], ['instagram', 'Instagram', 'Your name there, for example saamiuphotography, or the full address.'],
+      ['facebook', 'Facebook', 'Your page name or the full address.'], ['tiktok', 'TikTok', 'Your name there or the full address.'],
+      ['youtube', 'YouTube', 'Your channel name or the full address.'], ['pinterest', 'Pinterest', 'Your name there or the full address.'],
+      ['linkedin', 'LinkedIn', 'Your profile name or the full address (use the full address for a company page).'], ['x', 'X (Twitter)', 'Your name there or the full address.'],
+      ['threads', 'Threads', 'Your name there or the full address.'], ['behance', 'Behance', 'Your name there or the full address.'],
+      ['copyright', 'Name in the copyright line']],
     values: s.site, save: (d) => api('PUT', '/api/admin/settings/site', d) });
 }
 
